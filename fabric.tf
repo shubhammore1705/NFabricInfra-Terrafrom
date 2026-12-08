@@ -52,7 +52,13 @@ module "workspace" {
   users_role = each.value.users_role
 }
 
+output "workspace_identity_sp_ids" {
+  description = "Map of environment name to workspace identity service principal id."
+  value       = { for env, mod in module.workspace : env => mod.workspace_identity_sp_id }
+}
+
 # Fabric Connection for generic CopyJob to be used in pipelines.
+# Uses the Workspace Identity credential type, so no client secret is stored in Terraform, GitHub, or Key Vault.
 # To validate which values can be used for a connection, use the list-supported-connection-types API
 # https://learn.microsoft.com/en-us/rest/api/fabric/core/connections/list-supported-connection-types?tabs=HTTP
 resource "fabric_connection" "copyjob" {
@@ -65,11 +71,12 @@ resource "fabric_connection" "copyjob" {
     type            = "CopyJob"
     parameters      = []
   }
-  # Workspace Identity needs no stored secret: Fabric authenticates as the workspace's managed identity.
-  # Grant that identity access to the Copy Job sources and destinations.
   credential_details = {
     credential_type = "WorkspaceIdentity"
   }
+
+  # Workspace identities must exist before the connection is created.
+  depends_on = [module.workspace]
 }
 
 # Assign Workspace Admins to the CopyJob connection.
@@ -84,18 +91,13 @@ resource "fabric_connection_role_assignment" "copyjob_admins" {
 }
 
 
-# Domains use the Fabric Admin API: the SPN needs the "Service principals can access admin APIs used for updates" tenant setting.
 resource "fabric_domain" "domain" {
-  count = var.domain_name == "" ? 0 : 1
-
   display_name = var.domain_name
   description  = "Domain for CICD Lab environment"
 }
 
 resource "fabric_domain_workspace_assignments" "domain_assignments" {
-  count = length(fabric_domain.domain)
-
-  domain_id     = fabric_domain.domain[0].id
+  domain_id     = fabric_domain.domain.id
   workspace_ids = [for mod in module.workspace : mod.workspace_id]
 }
 
