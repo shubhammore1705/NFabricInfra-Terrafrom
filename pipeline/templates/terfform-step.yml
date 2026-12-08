@@ -1,0 +1,85 @@
+# Composite action: runs `terraform init` (against the configured Azure backend)
+# and then executes the caller-supplied script with every ARM_* / TF_VAR_* env
+# var the root module needs.
+#
+# GitHub Actions equivalent of pipelines/templates/terraform-step.yml from
+# the Azure DevOps pipeline.
+#
+# Required env vars (set by the calling workflow via secrets / variables):
+#   Backend:  BACKEND_RESOURCE_GROUP, BACKEND_STORAGE_ACCOUNT,
+#             BACKEND_CONTAINER, BACKEND_KEY
+#   Working dir: TERRAFORM_WORKING_DIRECTORY
+#   Auth:     ARM_USE_OIDC, ARM_TENANT_ID, ARM_SUBSCRIPTION_ID, ARM_CLIENT_ID
+#   Fabric:   FABRIC_USE_OIDC, FABRIC_TENANT_ID, FABRIC_CLIENT_ID
+#   Inputs:   TF_VAR_* for every root-module variable
+
+name: 'Terraform step'
+description: 'Sets up Terraform, runs terraform init against the Azure backend, then a caller-supplied script.'
+
+inputs:
+  display-name:
+    description: 'Friendly name for the step (maps to Azure DevOps displayName).'
+    required: true
+  script:
+    description: 'Shell snippet executed after terraform init.'
+    required: true
+  working-directory:
+    description: 'Directory to run terraform in (overrides TERRAFORM_WORKING_DIRECTORY env var).'
+    required: false
+    default: '.'
+  terraform-version:
+    description: 'Terraform version to install.'
+    required: false
+    default: '1.15.6'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+
+    - name: ${{ inputs.display-name }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        TF_IN_AUTOMATION: 'true'
+        # --- Service principal auth via OIDC (backend storage + ARM/azapi) ---
+        ARM_USE_AZUREAD: 'true'
+        ARM_USE_OIDC: 'true'
+        ARM_TENANT_ID: ${{ env.ARM_TENANT_ID }}
+        ARM_SUBSCRIPTION_ID: ${{ env.ARM_SUBSCRIPTION_ID }}
+        ARM_CLIENT_ID: ${{ env.ARM_CLIENT_ID }}
+        ARM_OIDC_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
+        ARM_OIDC_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
+        # --- Service principal auth via OIDC (Microsoft Fabric) ---
+        FABRIC_USE_OIDC: 'true'
+        FABRIC_TENANT_ID: ${{ env.FABRIC_TENANT_ID }}
+        FABRIC_CLIENT_ID: ${{ env.FABRIC_CLIENT_ID }}
+        FABRIC_OIDC_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
+        FABRIC_OIDC_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
+        # --- Terraform input variables ---
+        TF_VAR_tenant_id: ${{ env.TF_VAR_tenant_id }}
+        TF_VAR_subscription_id: ${{ env.TF_VAR_subscription_id }}
+        TF_VAR_client_id: ${{ env.TF_VAR_client_id }}
+        TF_VAR_enterprise_object_id: ${{ env.TF_VAR_enterprise_object_id }}
+        TF_VAR_resource_group_name: ${{ env.TF_VAR_resource_group_name }}
+        TF_VAR_capacity_name: ${{ env.TF_VAR_capacity_name }}
+        TF_VAR_location: ${{ env.TF_VAR_location }}
+        TF_VAR_fabric_tier: ${{ env.TF_VAR_fabric_tier }}
+        TF_VAR_workspace_name_prefix: ${{ env.TF_VAR_workspace_name_prefix }}
+        TF_VAR_connection_name: ${{ env.TF_VAR_connection_name }}
+        TF_VAR_capacity_administrators: ${{ env.TF_VAR_capacity_administrators }}
+        TF_VAR_workspace_admins: ${{ env.TF_VAR_workspace_admins }}
+      run: |
+        set -euo pipefail
+
+        terraform init -input=false \
+          -backend-config="resource_group_name=${BACKEND_RESOURCE_GROUP}" \
+          -backend-config="storage_account_name=${BACKEND_STORAGE_ACCOUNT}" \
+          -backend-config="container_name=${BACKEND_CONTAINER}" \
+          -backend-config="key=${BACKEND_KEY}"
+
+        ${{ inputs.script }}
