@@ -66,7 +66,6 @@ variable "enterprise_object_id" {
 }
 
 variable "domain_name" {
-  description = "Name of the domain to create and assign workspaces to. Leave empty to skip domain creation."
+  description = "Name of the domain to create and assign workspaces to"
   type        = string
-  default     = ""
 }
