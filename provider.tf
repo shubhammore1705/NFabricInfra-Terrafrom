@@ -13,6 +13,10 @@ terraform {
       source  = "hashicorp/azuread"
       version = "~> 3.1.0"
     }
+time = {
+      source  = "hashicorp/time"
+      version = "~> 0.12"
+    }
   }
   # State is stored in an Azure Storage account and authenticated with the
   # service principal supplied by the CI/CD pipeline. Authentication
